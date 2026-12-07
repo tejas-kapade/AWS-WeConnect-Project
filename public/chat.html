@@ -1,0 +1,34 @@
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="stylesheet" href="css/style.css">
+    </head>
+
+<body class="chat-page">
+
+<div class="chat-header">
+    <h3 id="poolCode" class="chat-meta">Pool Code</h3>
+    <h3 id="poolName" class="pool-name">Pool Name</h3>
+    <h3 class="online-user-count" aria-live="polite">Online: <span data-online-count>—</span></h3>
+    <div id="chat-btn">
+    <button onclick="exitChat()" class="exit-btn">Back to pools</button>
+    <button onclick="logout()" class="logout-btn">Logout</button>
+    </div>
+</div>
+
+<div id="chat-container">
+    <div id="messages"></div>
+
+    <div class="input-box">
+        <input id="msgInput" placeholder="Type message..." />
+        <button onclick="sendMessage()" class="send-btn">Send</button>
+    </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="js/online-count.js"></script>
+<script src="js/chat.js"></script>
+
+</body>
+
+</html>

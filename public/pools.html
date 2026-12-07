@@ -1,0 +1,91 @@
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="stylesheet" href="css/style.css">
+    </head>
+<body class="pools-page">
+<!--<h2>Available Pools</h2>-->
+
+<div class="top-bar">
+    <div class="user-info">
+        Welcome: <span id="username"></span>
+    </div>
+
+    <div class="online-user-count" aria-live="polite">Online: <span data-online-count>—</span></div>
+
+    <div class="top-actions">
+        <button onclick="toggleCreatePanel()" class="pools-primary-btn">Create Pool</button>
+        <button onclick="logout()" class="secondary-btn pools-neutral-btn">Logout</button>
+    </div>
+</div>
+
+<!-- OLD STATIC POOLS CREATE PANEL
+<div id="poolsContainer"></div>
+<div class="container">
+    <h3>Create Pool</h3>
+    <input id="poolName" placeholder="Pool Name">
+    <input id="poolPass" placeholder="Password">
+    <button onclick="createPool()">Create</button>
+</div>
+-->
+
+<!-- Hidden Create Panel -->
+<div id="createModal" class="modal-overlay">
+    <div class="modal-box">
+        <h3>Create Pool</h3>
+        <input id="poolName" placeholder="Pool Name" maxlength="18" aria-describedby="poolNameHint">
+        <small id="poolNameHint" class="pool-name-hint">Up to 18 characters, including spaces.</small>
+        <input id="poolPass" placeholder="Password">
+
+        <button onclick="createPool()" class="pools-primary-btn">Create</button>
+        <button onclick="toggleCreatePanel()" class="secondary-btn pools-neutral-btn">Cancel</button>
+    </div>
+</div>
+
+<!--Hidden Delete Confirmation Modal (instead of prompt we used panel) -->
+<div id="deleteModal" class="modal-overlay">
+    <div class="modal-box">
+        <p id="deleteText"></p>
+
+        <button onclick="confirmDelete()" class="danger-btn">Delete</button>
+        <button onclick="closeDeleteModal()" class="secondary-btn pools-neutral-btn">Cancel</button>
+    </div>
+</div>
+
+<!-- Notification -->
+<div id="notification" class="notification hidden"></div>
+
+<h2 class="section-title">Available Pools</h2>
+<section class="pool-search" aria-label="Search pools">
+    <label for="poolCodeInput">Search pool by code:</label>
+    <div class="pool-search-controls">
+        <input
+            id="poolCodeInput"
+            type="text"
+            maxlength="5"
+            pattern="[A-Z0-9]{5}"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="Example: 1D2X7"
+            aria-describedby="poolSearchMessage"
+        >
+        <button id="searchPoolButton" type="button" class="pools-primary-btn">Search</button>
+        <button id="refreshPoolsButton" type="button" class="secondary-btn pools-neutral-btn">Refresh</button>
+        <button id="clearPoolSearchButton" type="button" class="secondary-btn pools-neutral-btn" hidden>Cancel</button>
+    </div>
+    <p id="poolSearchMessage" class="pool-search-message" role="status" aria-live="polite" hidden></p>
+</section>
+<div id="poolsContainer"></div>
+
+<footer class="app-footer">
+    <span>Created by <a href="https://github.com/tejas-kapade/Weconnect-DevOps" target="_blank" rel="noopener noreferrer">tejas-kapade/Weconnect-DevOps</a></span>
+    <span>weconnect version 1.2</span>
+</footer>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="js/online-count.js"></script>
+<script src="js/pools.js"></script>
+</body>
+
+</html>

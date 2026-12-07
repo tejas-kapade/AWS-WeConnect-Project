@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Admin Database Console</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="admin-console-page">
+<main class="admin-console">
+    <div class="admin-online-row">
+        <div class="online-user-count" aria-live="polite">Online: <span data-online-count>—</span></div>
+    </div>
+
+    <header class="admin-heading">
+        <h1>Admin Database Console</h1>
+        <div class="admin-header-actions">
+            <button id="toggleManualQuery" type="button" class="secondary-btn">Manual SQL Query</button>
+            <button id="adminLogoutButton" type="button" class="logout-btn">Logout</button>
+        </div>
+    </header>
+
+    <section id="manualQueryPanel" class="admin-manual-panel hidden" aria-labelledby="manualQueryTitle">
+        <h2 id="manualQueryTitle">Manual SQL Query</h2>
+        <textarea id="queryInput" class="admin-query-input" placeholder="Enter SQL query here..."></textarea>
+        <div class="admin-console-actions">
+            <button id="runQueryButton" type="button" class="pools-primary-btn">Run Query</button>
+        </div>
+    </section>
+
+    <section class="admin-db-panel" aria-labelledby="databaseToolsTitle">
+        <div class="admin-section-heading">
+            <h2 id="databaseToolsTitle">Database tables</h2>
+            <button id="listTablesButton" type="button" class="secondary-btn">List all tables</button>
+        </div>
+        <div class="admin-table-tools">
+            <select id="adminTableSelect" aria-label="Select a database table" disabled>
+                <option value="">Select a table</option>
+            </select>
+            <button id="viewTableButton" type="button" class="pools-primary-btn" disabled>View all rows</button>
+        </div>
+        <div id="adminTableList" class="admin-table-list hidden" aria-live="polite"></div>
+    </section>
+
+    <div id="queryOutput" class="admin-output-box" aria-live="polite">
+        Use “List all tables” to browse the database, or select a table to view its rows.
+    </div>
+</main>
+
+<div id="notification" class="notification hidden"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="js/online-count.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

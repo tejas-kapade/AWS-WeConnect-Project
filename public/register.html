@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Register</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="auth-page">
+<h1 class="logo"> <span style="color:rgb(241, 243, 181);">LET'S</span> GET STARTED ! </h1>
+<div class="container">
+    <h2>Register</h2>
+
+    <input id="username" placeholder="Username" minlength="3" maxlength="18" pattern="[A-Za-z0-9,._-]+" title="Use letters, numbers, commas, periods, hyphens, and underscores only; spaces are not allowed." aria-describedby="usernameHint">
+    <small id="usernameHint" class="auth-field-hint">Username must be 3–18 characters long. (No Spaces)</small>
+    <input id="email" placeholder="Email" type="email" maxlength="48" aria-describedby="emailHint">
+    <small id="emailHint" class="auth-field-hint">Email must not exceed 48 characters</small>
+    <input type="password" id="password" placeholder="Password" minlength="4" maxlength="28" aria-describedby="passwordHint">
+    <small id="passwordHint" class="auth-field-hint">Password must be 4–28 characters.</small>
+    <div class="auth-actions">
+        <button onclick="register()">Register</button>
+        <button onclick="backToLogin()" class="secondary-btn auth-secondary auth-back">Back to Login</button>
+    </div>
+    <p class="auth-helper">Already have an account? Return to login.</p>
+</div>
+
+<!-- Notification -->
+<div id="notification" class="notification hidden"></div>
+
+<footer class="app-footer">
+    <span>Created by <a href="https://github.com/tejas-kapade/Weconnect-DevOps" target="_blank" rel="noopener noreferrer">tejas-kapade/Weconnect-DevOps</a></span>
+    <span>weconnect version 1.2</span>
+</footer>
+
+<script src="js/auth.js"></script>
+</body>
+</html>
