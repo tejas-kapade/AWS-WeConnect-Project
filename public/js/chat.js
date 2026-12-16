@@ -247,10 +247,11 @@ async function loadOldMessages() {
             time: data.time || new Date()
         }, true, false));
 
+        // Start at the newest message without triggering smooth-scroll animation.
+        // Older pages are requested only after the user scrolls to the top.
+        messagesDiv.style.scrollBehavior = "auto";
         messagesDiv.scrollTop = messagesDiv.scrollHeight;
-        if (hasOlderMessages && messagesDiv.scrollHeight <= messagesDiv.clientHeight) {
-            loadMoreOlderMessages();
-        }
+        requestAnimationFrame(() => messagesDiv.style.removeProperty("scroll-behavior"));
     } catch (error) {
         isInitialHistoryLoading = false;
         pendingLiveMessages.splice(0).forEach((data) => addMessage({
@@ -269,6 +270,9 @@ async function loadMoreOlderMessages() {
     isLoadingOlderMessages = true;
     const previousHeight = messagesDiv.scrollHeight;
     const previousTop = messagesDiv.scrollTop;
+    // Keep the current viewport anchored while older messages are inserted.
+    // The stylesheet's smooth scrolling would otherwise animate the correction.
+    messagesDiv.style.scrollBehavior = "auto";
 
     try {
         do {
@@ -282,6 +286,7 @@ async function loadMoreOlderMessages() {
         showChatStatus(error.message || "Could not load older messages.");
     } finally {
         isLoadingOlderMessages = false;
+        requestAnimationFrame(() => messagesDiv.style.removeProperty("scroll-behavior"));
     }
 }
 
