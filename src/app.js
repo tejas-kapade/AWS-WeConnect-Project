@@ -5,9 +5,12 @@ const http = require("http");
 const { Server } = require("socket.io");
 const { createAdapter } = require("@socket.io/redis-adapter");
 const { createClient } = require("redis");
-const client = require("prom-client");
 
-const db = require("./config/db");
+const { sendMessage } = require("./services/messageService");
+const {
+    consumeMessageAllowance,
+    setRedisClient: setMessageRateLimitRedisClient
+} = require("./services/messageRateLimiter");
 
 //const { connectDB } = require("./config/db");
 
@@ -18,49 +21,9 @@ const PORT = Number(process.env.PORT) || 3000;
 // const poolUsers = {}; // { poolId: Set(userIds) }
 
 const app = express();
-const register = new client.Registry();
-const connectedSocketsGauge = new client.Gauge({
-    name: "weconnect_connected_socket_clients",
-    help: "Number of currently connected Socket.IO clients"
-});
-const httpRequestCounter = new client.Counter({
-    name: "weconnect_http_requests_total",
-    help: "Total HTTP requests handled by the app",
-    labelNames: ["method", "route", "status_code"]
-});
-const httpRequestDuration = new client.Histogram({
-    name: "weconnect_http_request_duration_seconds",
-    help: "HTTP request duration in seconds",
-    labelNames: ["method", "route", "status_code"],
-    buckets: [0.05, 0.1, 0.3, 0.5, 1, 2, 5]
-});
-
-register.setDefaultLabels({ service: "weconnect-app" });
-client.collectDefaultMetrics({ register });
-register.registerMetric(connectedSocketsGauge);
-register.registerMetric(httpRequestCounter);
-register.registerMetric(httpRequestDuration);
 
 // Middleware
 app.use(express.json());
-
-app.use((req, res, next) => {
-    const endTimer = httpRequestDuration.startTimer();
-
-    res.on("finish", () => {
-        const route = req.route?.path || req.baseUrl || req.path;
-        const labels = {
-            method: req.method,
-            route,
-            status_code: String(res.statusCode)
-        };
-
-        httpRequestCounter.inc(labels);
-        endTimer(labels);
-    });
-
-    next();
-});
 
 app.use(express.static("public"));
 
@@ -75,15 +38,6 @@ const path = require("path");
 
 app.get("/", (req, res) => {
     res.sendFile(path.join(__dirname, "../public/login.html"));
-});
-
-app.get("/metrics", async (req, res) => {
-    try {
-        res.set("Content-Type", register.contentType);
-        res.end(await register.metrics());
-    } catch (error) {
-        res.status(500).end(error.message);
-    }
 });
 
 //For routing requests to user routes
@@ -120,22 +74,29 @@ async function configureSocketAdapter() {
     );
 
     if (!redisUrl) {
+        if (process.env.NODE_ENV === "production") {
+            throw new Error("REDIS_URL is required in production for shared Socket.IO and message rate limiting.");
+        }
         console.log("Socket.IO Redis adapter disabled; using in-memory adapter");
         return;
     }
 
     const pubClient = createClient({ url: redisUrl });
     const subClient = pubClient.duplicate();
+    const rateLimitClient = pubClient.duplicate();
 
     pubClient.on("error", (err) => console.error("Redis pub client error:", err));
     subClient.on("error", (err) => console.error("Redis sub client error:", err));
+    rateLimitClient.on("error", (err) => console.error("Redis rate limit client error:", err));
 
     await Promise.all([
         pubClient.connect(),
-        subClient.connect()
+        subClient.connect(),
+        rateLimitClient.connect()
     ]);
 
     io.adapter(createAdapter(pubClient, subClient));
+    setMessageRateLimitRedisClient(rateLimitClient);
     console.log("Socket.IO Redis adapter connected");
 }
 
@@ -174,8 +135,6 @@ io.on("connection", (socket) => {
     require("dotenv").config();
     
     console.log("User connected:", socket.id);
-    connectedSocketsGauge.inc();
-
     socket.data.userId = String(socket.user.id);
     broadcastOnlineUserCount().catch((err) => console.error("Failed to count online users:", err));
 
@@ -195,18 +154,33 @@ io.on("connection", (socket) => {
     });
 
     // Send message in real-time
-    socket.on("send_message", async (data) => {
+    socket.on("send_message", async (data, acknowledge) => {
+    const respond = (result) => {
+        if (typeof acknowledge === "function") acknowledge(result);
+    };
+
     try {
-        const { poolId, message } = data;
+        const { poolId, message } = data || {};
+        if (!poolId || typeof message !== "string" || !message.trim()) {
+            respond({ ok: false, code: "INVALID_MESSAGE", error: "A pool and message are required." });
+            return;
+        }
+
+        const rateLimit = await consumeMessageAllowance(socket.user.id);
+        if (!rateLimit.allowed) {
+            respond({
+                ok: false,
+                code: "RATE_LIMITED",
+                retryAfterMs: rateLimit.retryAfterMs,
+                error: "Message limit reached. You can send up to 5 messages every 5 seconds."
+            });
+            return;
+        }
 
         const userId = socket.user.id;
         const username = socket.user.username;
 
-        // Save to DB
-        await db.query(
-            "INSERT INTO messages (pool_id, sender_id, message) VALUES (?, ?, ?)",
-            [poolId, userId, message]
-        );
+        const savedMessage = await sendMessage(poolId, userId, username, message);
 
         // Broadcast Old Logic for broadcasting
         
@@ -214,8 +188,10 @@ io.on("connection", (socket) => {
             message,
             username,
             poolId,
-            time: new Date()
+            time: savedMessage.createdAt,
+            messageId: savedMessage.messageId
         });
+        respond({ ok: true, messageId: savedMessage.messageId });
         
         /*
         //New logic for broadcasting with time formatting
@@ -227,12 +203,24 @@ io.on("connection", (socket) => {
 
     } catch (err) {
         console.error(err);
+        if (err.code === "RATE_LIMITER_UNAVAILABLE") {
+            respond({
+                ok: false,
+                code: "RATE_LIMITER_UNAVAILABLE",
+                error: "Messaging is temporarily unavailable. Please try again shortly."
+            });
+            return;
+        }
+        respond({
+            ok: false,
+            code: "MESSAGE_SEND_FAILED",
+            error: "Message could not be sent. Please try again."
+        });
     }
     });
 
     socket.on("disconnect", () => {
         console.log("User disconnected:", socket.id);
-        connectedSocketsGauge.dec();
         broadcastOnlineUserCount().catch((err) => console.error("Failed to count online users:", err));
         /*
         for (let poolId in poolUsers) {

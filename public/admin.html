@@ -20,6 +20,11 @@
         </div>
     </header>
 
+    <div class="admin-source-toggle" role="group" aria-label="Database source">
+        <button id="selectRdsSource" type="button" class="admin-source-option active" aria-pressed="true">RDS (MariaDB)</button>
+        <button id="selectDynamoSource" type="button" class="admin-source-option" aria-pressed="false">DynamoDB</button>
+    </div>
+
     <section id="manualQueryPanel" class="admin-manual-panel hidden" aria-labelledby="manualQueryTitle">
         <h2 id="manualQueryTitle">Manual SQL Query</h2>
         <textarea id="queryInput" class="admin-query-input" placeholder="Enter SQL query here..."></textarea>
@@ -28,7 +33,7 @@
         </div>
     </section>
 
-    <section class="admin-db-panel" aria-labelledby="databaseToolsTitle">
+    <section id="rdsPanel" class="admin-db-panel" aria-labelledby="databaseToolsTitle">
         <div class="admin-section-heading">
             <h2 id="databaseToolsTitle">Database tables</h2>
             <button id="listTablesButton" type="button" class="secondary-btn">List all tables</button>
@@ -40,6 +45,20 @@
             <button id="viewTableButton" type="button" class="pools-primary-btn" disabled>View all rows</button>
         </div>
         <div id="adminTableList" class="admin-table-list hidden" aria-live="polite"></div>
+    </section>
+
+    <section id="dynamoPanel" class="admin-db-panel hidden" aria-labelledby="dynamoToolsTitle">
+        <div class="admin-section-heading">
+            <h2 id="dynamoToolsTitle">DynamoDB tables</h2>
+            <button id="listDynamoTablesButton" type="button" class="secondary-btn">List all tables</button>
+        </div>
+        <div class="admin-table-tools">
+            <select id="adminDynamoTableSelect" aria-label="Select a DynamoDB table" disabled>
+                <option value="">Select a table</option>
+            </select>
+            <button id="viewDynamoTableButton" type="button" class="pools-primary-btn" disabled>View all items</button>
+        </div>
+        <div id="adminDynamoTableList" class="admin-table-list hidden" aria-live="polite"></div>
     </section>
 
     <div id="queryOutput" class="admin-output-box" aria-live="polite">

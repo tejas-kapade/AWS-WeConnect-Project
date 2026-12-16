@@ -1,4 +1,5 @@
 node_modules
+dynamodb-local-data
 npm-debug.log
 Dockerfile
 docker-compose.yml

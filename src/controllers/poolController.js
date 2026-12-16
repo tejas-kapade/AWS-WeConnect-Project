@@ -1,6 +1,7 @@
 const { getAllPools } = require("../services/poolService");
 const { createPool } = require("../services/poolService");
 const { getPoolById, joinPool, isMember } = require("../services/poolService");
+const { getCreatedPoolCount, MAX_POOLS_PER_USER } = require("../services/poolService");
 
 const db = require("../config/db");
 
@@ -33,12 +34,34 @@ exports.createPool = async (req, res) => {
 
         const pool = await createPool(name, password, userId);
 
-        res.json({ message: "Pool created successfully", code: pool.code });
+        res.json({
+            message: "Pool created successfully",
+            code: pool.code,
+            createdPoolCount: pool.poolCount,
+            poolLimit: MAX_POOLS_PER_USER
+        });
 
     } catch (err) {
+        if (err.code === "POOL_LIMIT_REACHED") {
+            return res.status(409).json({
+                code: err.code,
+                createdPoolCount: err.poolCount,
+                poolLimit: MAX_POOLS_PER_USER,
+                error: `Pool limit reached (${err.poolCount}/${MAX_POOLS_PER_USER}). You cannot create more pools.`
+            });
+        }
         res.status(500).json({ error: err.message });
     }
 }; 
+
+exports.getCreatedPoolCount = async (req, res) => {
+    try {
+        const count = await getCreatedPoolCount(req.user.id);
+        res.json({ count, limit: MAX_POOLS_PER_USER });
+    } catch (err) {
+        res.status(500).json({ error: "Could not load your pool creation count." });
+    }
+};
 
 exports.joinPool = async (req, res) => {
     try {

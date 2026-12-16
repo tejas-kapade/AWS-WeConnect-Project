@@ -7,15 +7,16 @@
 <!--<h2>Available Pools</h2>-->
 
 <div class="top-bar">
-    <div class="user-info">
-        Welcome: <span id="username"></span>
+    <div class="pools-welcome-group">
+        <div class="user-info">Welcome: <span id="username"></span></div>
+        <h2 class="section-title">Available pools: <span id="poolCount">0</span></h2>
     </div>
 
     <div class="online-user-count" aria-live="polite">Online: <span data-online-count>—</span></div>
 
     <div class="top-actions">
         <button onclick="toggleCreatePanel()" class="pools-primary-btn">Create Pool</button>
-        <button onclick="logout()" class="secondary-btn pools-neutral-btn">Logout</button>
+        <button onclick="logout()" class="danger-btn">Logout</button>
     </div>
 </div>
 
@@ -33,6 +34,7 @@
 <div id="createModal" class="modal-overlay">
     <div class="modal-box">
         <h3>Create Pool</h3>
+        <p class="pool-limit-indicator">Pools created: <strong><span id="createdPoolCount">0</span>/<span id="createdPoolLimit">5</span></strong></p>
         <input id="poolName" placeholder="Pool Name" maxlength="18" aria-describedby="poolNameHint">
         <small id="poolNameHint" class="pool-name-hint">Up to 18 characters, including spaces.</small>
         <input id="poolPass" placeholder="Password">
@@ -55,7 +57,7 @@
 <!-- Notification -->
 <div id="notification" class="notification hidden"></div>
 
-<h2 class="section-title">Available Pools</h2>
+<main class="pools-browser">
 <section class="pool-search" aria-label="Search pools">
     <label for="poolCodeInput">Search pool by code:</label>
     <div class="pool-search-controls">
@@ -72,15 +74,19 @@
         >
         <button id="searchPoolButton" type="button" class="pools-primary-btn">Search</button>
         <button id="refreshPoolsButton" type="button" class="secondary-btn pools-neutral-btn">Refresh</button>
+        <button id="stickyLogoutButton" type="button" class="danger-btn sticky-logout-button" onclick="logout()" aria-hidden="true" disabled>Logout</button>
         <button id="clearPoolSearchButton" type="button" class="secondary-btn pools-neutral-btn" hidden>Cancel</button>
     </div>
     <p id="poolSearchMessage" class="pool-search-message" role="status" aria-live="polite" hidden></p>
 </section>
+<div class="pool-list-scroll">
 <div id="poolsContainer"></div>
+</div>
+</main>
 
 <footer class="app-footer">
-    <span>Created by <a href="https://github.com/tejas-kapade/Weconnect-DevOps" target="_blank" rel="noopener noreferrer">tejas-kapade/Weconnect-DevOps</a></span>
-    <span>weconnect version 1.2</span>
+    <span>Repository: <a href="https://github.com/tejas-kapade/AWS-WeConnect-Project" target="_blank" rel="noopener noreferrer">tejas-kapade/AWS-WeConnect-Project</a></span>
+    <span>WeConnect version 1.3</span>
 </footer>
 
 <script src="/socket.io/socket.io.js"></script>

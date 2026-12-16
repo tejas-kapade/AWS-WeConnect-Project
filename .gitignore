@@ -1,4 +1,5 @@
 node_modules/
+dynamodb-local-data/
 .env
 tools/
 .terraform/

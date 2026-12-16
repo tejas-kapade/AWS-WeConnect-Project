@@ -67,6 +67,9 @@ body.auth-page {
 
 body.pools-page {
     padding-top: 26px;
+    padding-bottom: 130px;
+    min-height: 100vh;
+    overflow-x: hidden;
 }
 
 body.admin-console-page {
@@ -326,6 +329,36 @@ button:active {
     gap: 10px;
 }
 
+.admin-source-toggle {
+    display: inline-flex;
+    gap: 4px;
+    margin-bottom: 2px;
+    padding: 5px;
+    border: 1px solid var(--surface-border);
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.65);
+}
+
+.admin-source-option {
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-muted);
+    box-shadow: none;
+}
+
+.admin-source-option:hover {
+    background: rgba(148, 163, 184, 0.12);
+    box-shadow: none;
+}
+
+.admin-source-option.active {
+    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    color: #fff;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+}
+
 .admin-console h1 {
     margin: 0;
     color: var(--heading);
@@ -522,29 +555,58 @@ body.chat-page .app-footer {
     justify-content: center;
 }
 
+.pool-list-scroll #poolsContainer {
+    margin-top: 24px;
+}
+
 .section-title {
     width: min(1200px, 100%);
     margin: 26px auto 0;
+    flex-shrink: 0;
     color: var(--heading);
     text-align: center;
     font-size: clamp(1.4rem, 2.2vw, 2rem);
     letter-spacing: 0.02em;
 }
 
+body.pools-page .section-title {
+    width: auto;
+    margin: 7px 0 0;
+    color: var(--heading);
+    text-align: left;
+    font-size: clamp(1.2rem, 1.8vw, 1.55rem);
+}
+
+body.pools-page #poolCount {
+    color: var(--success);
+}
+
 .pool-search {
-    width: min(720px, 100%);
-    margin: 18px auto 0;
+    position: sticky;
+    z-index: 4;
+    top: 0;
+    width: min(1200px, 100%);
+    margin: 0 auto;
+    padding: 12px 16px 14px;
+    border: 1px solid var(--surface-border);
+    border-radius: 22px;
+    background: var(--surface-strong);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+    backdrop-filter: blur(16px);
 }
 
 .pool-search label {
+    width: min(720px, 100%);
+    margin: 0 auto 8px;
     display: block;
-    margin-bottom: 8px;
     color: var(--text-muted);
     font-size: 0.9rem;
     font-weight: 600;
 }
 
 .pool-search-controls {
+    width: min(720px, 100%);
+    margin: 0 auto;
     display: flex;
     align-items: stretch;
     gap: 10px;
@@ -563,8 +625,34 @@ body.chat-page .app-footer {
     white-space: nowrap;
 }
 
+.pool-search-controls .sticky-logout-button {
+    max-width: 0;
+    flex: 0 0 auto;
+    overflow: hidden;
+    padding: 0;
+    border-width: 0;
+    opacity: 0;
+    transform: translateY(-5px) scale(0.9);
+    visibility: hidden;
+    pointer-events: none;
+    transition: max-width 220ms ease, padding 220ms ease, opacity 180ms ease,
+        transform 220ms ease, visibility 0s linear 220ms;
+}
+
+.pool-search-controls .sticky-logout-button.is-visible {
+    max-width: 120px;
+    padding: 12px 18px;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition: max-width 220ms ease, padding 220ms ease, opacity 180ms ease,
+        transform 220ms ease, visibility 0s;
+}
+
 .pool-search-message {
-    margin: 8px 0 0;
+    width: min(720px, 100%);
+    margin: 8px auto 0;
     color: var(--text-muted);
     font-size: 0.86rem;
 }
@@ -579,6 +667,21 @@ body.chat-page .app-footer {
 
 .pool-box[hidden] {
     display: none;
+}
+
+.pool-limit-indicator {
+    margin: -10px 0 18px;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+}
+
+.pool-limit-indicator strong {
+    color: var(--heading);
+    font-variant-numeric: tabular-nums;
+}
+
+.modal-box .pool-limit-indicator {
+    color: var(--text-muted);
 }
 
 .pool-box {
@@ -702,6 +805,36 @@ body.chat-page .chat-header {
     flex-shrink: 0;
 }
 
+body.pools-page .top-bar {
+    flex-shrink: 0;
+}
+
+body.pools-page .app-footer {
+    position: fixed;
+    z-index: 5;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 18px 16px max(14px, env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(2, 6, 23, 0.88);
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(16px);
+}
+
+.pools-browser {
+    width: min(1200px, 100%);
+    margin: 0 auto;
+}
+
+.pool-list-scroll {
+    overflow: visible;
+    padding: 0 8px 120px;
+}
+
 .chat-header h3,
 .top-bar h2,
 .user-info {
@@ -803,6 +936,32 @@ body.chat-page .chat-header {
     word-break: break-word;
 }
 
+.message-pop-in {
+    animation: messagePopIn 520ms cubic-bezier(0.18, 0.8, 0.28, 1.18) both;
+    transform-origin: center bottom;
+}
+
+@keyframes messagePopIn {
+    from {
+        opacity: 0;
+        transform: translateY(20px) scale(0.72);
+    }
+    68% {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.08);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message-pop-in {
+        animation: none;
+    }
+}
+
 .left {
     background: rgba(51, 65, 85, 0.88);
     color: var(--text);
@@ -876,6 +1035,20 @@ body.chat-page .chat-header {
     white-space: nowrap;
 }
 
+.chat-status {
+    flex-shrink: 0;
+    padding: 9px 12px;
+    border: 1px solid rgba(250, 204, 21, 0.28);
+    border-radius: 12px;
+    background: rgba(120, 83, 12, 0.28);
+    color: #fde68a;
+    font-size: 0.86rem;
+}
+
+.chat-status[hidden] {
+    display: none;
+}
+
 .send-btn {
     background: linear-gradient(135deg, #4ade80, #16a34a);
     box-shadow: 0 12px 24px rgba(34, 197, 94, 0.22);
@@ -942,10 +1115,19 @@ body.pools-page .top-bar {
     align-items: center;
 }
 
+.pools-welcome-group {
+    min-width: 0;
+    flex: 1 1 240px;
+}
+
 body.pools-page .user-info {
     font-size: 1rem;
     font-weight: 600;
     color: var(--text);
+}
+
+body.pools-page .pool-search-controls button {
+    min-width: 0;
 }
 
 body.pools-page .top-actions {
@@ -1153,6 +1335,33 @@ body.admin-page .top-bar button {
         padding-top: 12px;
     }
 
+    body.pools-page .top-bar {
+        align-items: stretch;
+    }
+
+    .pools-welcome-group {
+        flex-basis: 100%;
+    }
+
+    body.pools-page .pool-search {
+        padding-right: 10px;
+        padding-left: 10px;
+    }
+
+    body.pools-page .pool-search-controls {
+        flex-wrap: wrap;
+    }
+
+    body.pools-page .pool-search-controls input {
+        flex: 1 1 100%;
+    }
+
+    body.pools-page .pool-search-controls button {
+        flex: 1 1 auto;
+        padding-right: 10px;
+        padding-left: 10px;
+    }
+
     body.chat-page {
         padding: 10px;
         gap: 10px;
@@ -1239,6 +1448,15 @@ body.admin-page .top-bar button {
 
     .admin-header-actions {
         flex-wrap: wrap;
+    }
+
+    .admin-source-toggle {
+        display: flex;
+        width: 100%;
+    }
+
+    .admin-source-option {
+        flex: 1;
     }
 
     .admin-table-tools {

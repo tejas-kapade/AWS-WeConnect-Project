@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   app:
     build: .
@@ -9,6 +7,7 @@ services:
     depends_on:
       - db
       - redis
+      - dynamodb-local
     environment:
       - DB_HOST=db
       - DB_USER=root
@@ -16,6 +15,9 @@ services:
       - DB_NAME=WECONDB
       - JWT_SECRET=Metacore@989/
       - REDIS_URL=redis://redis:6379
+      - DYNAMODB_ENDPOINT=http://dynamodb-local:8000
+      - DYNAMODB_MESSAGES_TABLE=WeConnectMessages
+      - AWS_REGION=us-east-1
     volumes:
       - .:/app
       - /app/node_modules
@@ -40,34 +42,15 @@ services:
     ports:
       - "6379:6379"
 
-  prometheus:
-    image: prom/prometheus:v2.53.0
-    container_name: weconnect-prometheus
-    restart: always
-    depends_on:
-      - app
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: weconnect-dynamodb-local
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    working_dir: /home/dynamodblocal
     ports:
-      - "9090:9090"
+      - "8000:8000"
     volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus_data:/prometheus
-
-  grafana:
-    image: grafana/grafana:11.1.0
-    container_name: weconnect-grafana
-    restart: always
-    depends_on:
-      - prometheus
-    environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin123
-    ports:
-      - "3001:3000"
-    volumes:
-      - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dynamodb-local-data:/home/dynamodblocal/data
 
 volumes:
   db_data:
-  prometheus_data:
-  grafana_data:

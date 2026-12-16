@@ -5,7 +5,7 @@ const { sendMessage, getMessages } = require("../controllers/messageController")
 
 const authMiddleware = require("../middleware/authMiddleware");
 
-router.post("/send", sendMessage);
+router.post("/send", authMiddleware, sendMessage);
 //router.get("/:poolId", getMessages);
 router.get("/:poolId", authMiddleware, getMessages);
 

@@ -18,10 +18,11 @@
 
 <div id="chat-container">
     <div id="messages"></div>
+    <div id="chatStatus" class="chat-status" role="status" aria-live="polite" hidden></div>
 
     <div class="input-box">
         <input id="msgInput" placeholder="Type message..." />
-        <button onclick="sendMessage()" class="send-btn">Send</button>
+        <button id="sendButton" onclick="sendMessage()" class="send-btn">Send</button>
     </div>
 </div>
 

@@ -10,36 +10,74 @@ const socket = window.weConnectSocket || io({
     auth: { token }
 });
 
-// join automatically
+const messagesDiv = document.getElementById("messages");
+const chatStatus = document.getElementById("chatStatus");
+let isInitialHistoryLoading = true;
+let isLoadingOlderMessages = false;
+let hasOlderMessages = false;
+let olderMessagesCursor = null;
+const pendingLiveMessages = [];
+const displayedMessageIds = new Set();
 
-socket.emit("join_pool", poolId);
-loadOldMessages();
-
-/*
-setTimeout(() => {
-    loadOldMessages();
-}, 200); */
+socket.on("connect", () => {
+    socket.emit("join_pool", poolId);
+});
 
 // receive messages
 socket.on("receive_message", (data) => {
-    //addMessage(data);
-    addMessage({ username: data.username, message: data.message, time: new Date() });
+    if (isInitialHistoryLoading) {
+        pendingLiveMessages.push(data);
+        return;
+    }
+
+    const wasAtBottom = messagesDiv.scrollHeight - messagesDiv.scrollTop - messagesDiv.clientHeight < 80;
+    addMessage({
+        id: data.messageId,
+        username: data.username,
+        message: data.message,
+        time: data.time || new Date()
+    }, true, wasAtBottom);
 });
+
+loadOldMessages();
 /*
 socket.on("online_count", (count) => {
     document.getElementById("onlineCount").innerText = " online:" + count ;
 });*/
 
 function sendMessage() {
-    const message = document.getElementById("msgInput").value;
-    if (message.trim() === "") return;
+    const input = document.getElementById("msgInput");
+    const sendButton = document.getElementById("sendButton");
+    const message = input.value;
+    if (message.trim() === "" || sendButton.disabled) return;
 
-    socket.emit("send_message", {
-        poolId,
-        message
+    sendButton.disabled = true;
+    socket.timeout(8000).emit("send_message", { poolId, message }, (timeoutError, response) => {
+        sendButton.disabled = false;
+
+        if (timeoutError) {
+            showChatStatus("Message delivery timed out. Please try again.");
+            return;
+        }
+
+        if (!response || !response.ok) {
+            const waitSeconds = response?.retryAfterMs
+                ? Math.ceil(response.retryAfterMs / 1000)
+                : null;
+            showChatStatus(waitSeconds
+                ? `${response.error} Try again in ${waitSeconds} second${waitSeconds === 1 ? "" : "s"}.`
+                : (response?.error || "Message could not be sent. Please try again."));
+            return;
+        }
+
+        if (input.value === message) input.value = "";
+        chatStatus.hidden = true;
     });
+}
 
-    document.getElementById("msgInput").value = "";
+function showChatStatus(message) {
+    chatStatus.textContent = message;
+    chatStatus.hidden = false;
 }
 
 function formatTime(dateString) {
@@ -64,45 +102,106 @@ function formatMessageDate(date) {
     });
 }
 
-function addMessage(data) {
+function createMessageElement(data, animate = false) {
     const messageDate = parseMessageDate(data.time);
-    if (Number.isNaN(messageDate.getTime())) return;
+    if (Number.isNaN(messageDate.getTime())) return null;
 
     const div = document.createElement("div");
-    //console.log("TIME: "+ data.time);
-
     const myUsername = parseJwt(token).username;
-    div.id="msg-container";
+    div.id = "msg-container";
+    div.dataset.dateKey = getDateKey(messageDate);
+    if (data.id) div.dataset.messageId = String(data.id);
 
     if (data.username === myUsername) {
         div.className = "message right";
     } else {
         div.className = "message left";
     }
+    if (animate) div.classList.add("message-pop-in");
 
-    //const timeObj = data.time ? new Date(data.time) : null;
-    //const formattedTime = timeObj && !isNaN(timeObj) ? timeObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "";
+    const username = document.createElement("strong");
+    username.className = "msg-username";
+    username.textContent = data.username;
 
-    div.innerHTML = `
-        <strong class="msg-username">${data.username}</strong>
-        <div class="msg-body">${data.message}</div>
-        <small class="msg-time">${formatTime(data.time)}</small>
-    `;
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    body.textContent = data.message;
 
-    const messagesDiv = document.getElementById("messages");
+    const time = document.createElement("small");
+    time.className = "msg-time";
+    time.textContent = formatTime(data.time);
+
+    div.append(username, body, time);
+    return div;
+}
+
+function createDateDivider(date) {
+    const divider = document.createElement("div");
+    divider.className = "date-divider";
+    divider.dataset.dateKey = getDateKey(date);
+    const label = document.createElement("span");
+    label.textContent = formatMessageDate(date);
+    divider.appendChild(label);
+    return divider;
+}
+
+function addMessage(data, animate = false, scrollToBottom = true) {
+    const messageId = data.id ? String(data.id) : null;
+    if (messageId && displayedMessageIds.has(messageId)) return;
+
+    const messageElement = createMessageElement(data, animate);
+    if (!messageElement) return;
+    const messageDate = parseMessageDate(data.time);
 
     const dateKey = getDateKey(messageDate);
     if (messagesDiv.dataset.currentDateKey !== dateKey) {
-        const divider = document.createElement("div");
-        divider.className = "date-divider";
-        divider.dataset.dateKey = dateKey;
-        divider.innerHTML = `<span>${formatMessageDate(messageDate)}</span>`;
-        messagesDiv.appendChild(divider);
+        messagesDiv.appendChild(createDateDivider(messageDate));
         messagesDiv.dataset.currentDateKey = dateKey;
     }
 
-    messagesDiv.appendChild(div);
-    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    messagesDiv.appendChild(messageElement);
+    if (messageId) displayedMessageIds.add(messageId);
+    if (scrollToBottom) messagesDiv.scrollTop = messagesDiv.scrollHeight;
+}
+
+function prependMessages(olderMessages) {
+    if (!olderMessages.length) return;
+
+    const existingFirstMessage = messagesDiv.querySelector(".message");
+    const existingFirstDateKey = existingFirstMessage?.dataset.dateKey;
+    const firstOlderDate = parseMessageDate(olderMessages[0].created_at);
+    const firstOlderDateKey = getDateKey(firstOlderDate);
+    const mergeFirstDate = firstOlderDateKey === existingFirstDateKey;
+    const fragment = document.createDocumentFragment();
+    let pageDateKey = null;
+
+    olderMessages.forEach((message) => {
+        const id = message.id ? String(message.id) : null;
+        if (id && displayedMessageIds.has(id)) return;
+
+        const messageDate = parseMessageDate(message.created_at);
+        const dateKey = getDateKey(messageDate);
+        if (dateKey !== pageDateKey) {
+            fragment.appendChild(createDateDivider(messageDate));
+            pageDateKey = dateKey;
+        }
+
+        const messageElement = createMessageElement({
+            id,
+            username: message.username,
+            message: message.message,
+            time: message.created_at
+        });
+        if (messageElement) {
+            fragment.appendChild(messageElement);
+            if (id) displayedMessageIds.add(id);
+        }
+    });
+
+    if (mergeFirstDate && messagesDiv.firstElementChild?.classList.contains("date-divider")) {
+        messagesDiv.firstElementChild.remove();
+    }
+    messagesDiv.insertBefore(fragment, messagesDiv.firstChild);
 }
 
 //helper to parse JWT token and get username
@@ -110,42 +209,85 @@ function parseJwt(token) {
     return JSON.parse(atob(token.split('.')[1]));
 }   
 
-async function loadOldMessages() {
-    const res = await fetch(`/messages/${poolId}`, {
+async function fetchMessagePage(cursor = null) {
+    const query = cursor ? `?before=${encodeURIComponent(cursor)}` : "";
+    const response = await fetch(`/messages/${encodeURIComponent(poolId)}${query}`, {
         headers: {
             Authorization: "Bearer " + token
         }
     });
 
-    const messages = await res.json();
-    // console.log("OLD MESSAGES:", messages);
- 
-    /* Old logic for displaying messages without time formatting */
-    messages.forEach(msg => {
-        addMessage({
-            username: msg.username,
-            message: msg.message,
-            time: msg.created_at
-        });
-    }); 
-
-    /* New logic for displaying messages with time formatting 
-
-    messages.forEach(msg => {
-    const isMe = msg.sender_id == user.id;
-
-    const div = document.createElement("div");
-    div.className = isMe ? "msg right" : "msg left";
-
-    div.innerHTML = `
-        <div class="msg-header">${msg.username}</div>
-        <div class="msg-text">${msg.message}</div>
-        <div class="msg-time">${formatTime(msg.created_at)}</div>
-    `;
-
-    chatBox.appendChild(div);
-});*/
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not load messages.");
+    return data;
 }
+
+async function loadOldMessages() {
+    try {
+        const page = await fetchMessagePage();
+        messagesDiv.replaceChildren();
+        messagesDiv.dataset.currentDateKey = "";
+        displayedMessageIds.clear();
+
+        page.messages.forEach((message) => addMessage({
+            id: message.id,
+            username: message.username,
+            message: message.message,
+            time: message.created_at
+        }, false, false));
+
+        olderMessagesCursor = page.nextCursor;
+        hasOlderMessages = page.hasMore;
+        isInitialHistoryLoading = false;
+
+        pendingLiveMessages.splice(0).forEach((data) => addMessage({
+            id: data.messageId,
+            username: data.username,
+            message: data.message,
+            time: data.time || new Date()
+        }, true, false));
+
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        if (hasOlderMessages && messagesDiv.scrollHeight <= messagesDiv.clientHeight) {
+            loadMoreOlderMessages();
+        }
+    } catch (error) {
+        isInitialHistoryLoading = false;
+        pendingLiveMessages.splice(0).forEach((data) => addMessage({
+            id: data.messageId,
+            username: data.username,
+            message: data.message,
+            time: data.time || new Date()
+        }, true));
+        showChatStatus(error.message || "Could not load messages. Please refresh the chat.");
+    }
+}
+
+async function loadMoreOlderMessages() {
+    if (!hasOlderMessages || isLoadingOlderMessages || !olderMessagesCursor) return;
+
+    isLoadingOlderMessages = true;
+    const previousHeight = messagesDiv.scrollHeight;
+    const previousTop = messagesDiv.scrollTop;
+
+    try {
+        do {
+            const page = await fetchMessagePage(olderMessagesCursor);
+            prependMessages(page.messages);
+            olderMessagesCursor = page.nextCursor;
+            hasOlderMessages = page.hasMore;
+            messagesDiv.scrollTop = previousTop + (messagesDiv.scrollHeight - previousHeight);
+        } while (hasOlderMessages && messagesDiv.scrollHeight <= messagesDiv.clientHeight);
+    } catch (error) {
+        showChatStatus(error.message || "Could not load older messages.");
+    } finally {
+        isLoadingOlderMessages = false;
+    }
+}
+
+messagesDiv.addEventListener("scroll", () => {
+    if (messagesDiv.scrollTop <= 24) loadMoreOlderMessages();
+});
 
 //Key Support for Enter key to send message
 document.getElementById("msgInput").addEventListener("keypress", function(e) {

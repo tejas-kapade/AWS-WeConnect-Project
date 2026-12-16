@@ -80,6 +80,8 @@ async function loadPools() {
     }
 
     const container = document.getElementById("poolsContainer");
+    document.getElementById("poolCount").textContent = data.length;
+    container.replaceChildren();
 
     data.forEach((pool, index) => {
         const div = document.createElement("div");
@@ -124,6 +126,19 @@ async function loadPools() {
 const poolCodeInput = document.getElementById("poolCodeInput");
 const poolSearchMessage = document.getElementById("poolSearchMessage");
 const clearPoolSearchButton = document.getElementById("clearPoolSearchButton");
+const stickyLogoutButton = document.getElementById("stickyLogoutButton");
+const poolsTopBar = document.querySelector("body.pools-page .top-bar");
+
+function updateStickyLogoutVisibility() {
+    const shouldShow = poolsTopBar.getBoundingClientRect().bottom <= 0;
+    stickyLogoutButton.classList.toggle("is-visible", shouldShow);
+    stickyLogoutButton.disabled = !shouldShow;
+    stickyLogoutButton.setAttribute("aria-hidden", String(!shouldShow));
+}
+
+window.addEventListener("scroll", updateStickyLogoutVisibility, { passive: true });
+window.addEventListener("resize", updateStickyLogoutVisibility);
+updateStickyLogoutVisibility();
 
 poolCodeInput.addEventListener("input", () => {
     poolCodeInput.value = poolCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
@@ -249,6 +264,7 @@ async function createPool() {
     showNotification(`Your pool "${name}" will be created shortly...`);
 
     setTimeout(async () => {
+      try {
         const res = await fetch("/pools/create", {
             method: "POST",
             headers: {
@@ -263,8 +279,15 @@ async function createPool() {
         if (data.message) {
             location.reload(); // clean reload avoids duplicates
         } else {
+            if (data.code === "POOL_LIMIT_REACHED") {
+                updatePoolCreationCount(data.createdPoolCount, data.poolLimit);
+                document.getElementById("createModal").classList.remove("active");
+            }
             showNotification(data.error);
         }
+      } catch (error) {
+        showNotification("Pool creation failed. Please check your connection and try again.");
+      }
     }, 1500);
 }
 
@@ -295,11 +318,48 @@ async function deletePool(poolId, poolName) {
     */
 
 function toggleCreatePanel() {
-    const panel = document.getElementById("createPanel");
-    //panel.classList.toggle("hidden");
-    //document.getElementById("createModal").classList.toggle("hidden");
-    document.getElementById("createModal").classList.toggle("active");
-    //document.getElementById("deleteModal").classList.add("active");
+    const modal = document.getElementById("createModal");
+    if (modal.classList.contains("active")) {
+        modal.classList.remove("active");
+        return;
+    }
+
+    loadPoolCreationCount();
+}
+
+async function loadPoolCreationCount() {
+    const createButton = document.querySelector(".top-actions .pools-primary-btn");
+    createButton.disabled = true;
+
+    try {
+        const response = await fetch("/pools/created/count", {
+            headers: { Authorization: "Bearer " + token }
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            showNotification(data.error || "Could not load your pool count.");
+            return;
+        }
+
+        updatePoolCreationCount(data.count, data.limit);
+
+        if (data.count >= data.limit) {
+            showNotification(`Pool limit reached (${data.count}/${data.limit}). You cannot create more pools.`);
+            return;
+        }
+
+        document.getElementById("createModal").classList.add("active");
+    } catch (error) {
+        showNotification("Could not load your pool count. Please try again.");
+    } finally {
+        createButton.disabled = false;
+    }
+}
+
+function updatePoolCreationCount(count, limit) {
+    document.getElementById("createdPoolCount").textContent = count;
+    document.getElementById("createdPoolLimit").textContent = limit;
 }
 
 function closeDeleteModal() {
