@@ -1,8 +1,8 @@
 # WeConnect AWS Migration Guide
 
-**Reviewed:** 2026-12-16  
+**Reviewed:** 2026-12-17  
 **Scope:** Move the current Node.js, Express, Socket.IO application from local Docker Compose to AWS.  
-**Status:** This is a migration plan. The AWS infrastructure described here has not been provisioned by this repository.
+**Status:** This is a migration plan. The AWS infrastructure described here has not been provisioned by this repository. The source notes below reflect changes in the current working tree; see [SECURITY_RISKS.md](SECURITY_RISKS.md) for status and remaining verification.
 
 This guide explains the target architecture, the source changes to complete before building a production image, an ordered Terraform deployment, CI/CD, operations, and common troubleshooting. AWS service limits, pricing, engine support, and console labels change; verify the linked AWS documentation and regional pricing before deployment.
 
@@ -32,7 +32,7 @@ flowchart TB
 3. Express handles auth, pool APIs and message-history HTTP requests. Socket.IO authenticates its handshake with a JWT. Each task runs the same application image.
 4. RDS MariaDB stores users, pools, pool members and other relational application data. Message records are queried and written in DynamoDB by `src/services/messageService.js`.
 5. Socket.IO Redis adapter publishes events between tasks. The Redis sorted-set limiter is shared by tasks, so each user has one five-message-per-five-second window across the service. Redis is transient infrastructure: message history remains in DynamoDB.
-6. A message should be authorized against the pool membership in RDS, checked by the shared rate limiter, written to DynamoDB, and then broadcast to that pool's Socket.IO room. The current code does not yet enforce all of that authorization sequence; see the blockers below.
+6. A message is checked against pool membership in RDS, checked by the shared rate limiter, written to DynamoDB, and then broadcast to that pool's Socket.IO room. The source now checks membership for these REST and Socket.IO operations; exercise denial paths before production.
 7. ECS service auto scaling adjusts task count. ALB distributes new connections and requests; it does not create or scale tasks itself.
 
 ## 2. Important correction: Fargate and Auto Scaling Groups
@@ -47,28 +47,27 @@ These items are based on the current files in this repository. Treat the blockin
 
 ### 3.1 Runtime and image
 
-- `Dockerfile` uses `node:18-alpine`. Node 18 is end-of-life. Upgrade to a currently supported LTS release (at this review, Node 24 is Maintenance LTS and Node 26 is Active LTS), confirm native `bcrypt` and the dependency set on the chosen image, then pin a maintained base image. [Node.js release schedule](https://github.com/nodejs/release)
-- Make a production image: use `npm ci --omit=dev`, run as a non-root user, keep the image small, and use `CMD ["node", "src/app.js"]` so ECS termination signals reach the Node process directly. Add a `.dockerignore` that excludes `.env*` (with an explicit allow rule only for a safe `.env.example`), `node_modules`, `.git`, Terraform state/vars, local DynamoDB data, test dumps and local-only files.
-- The current Dockerfile uses `COPY . .`, while `.dockerignore` does not currently exclude `.env` or the SQL dump. That can bake secrets or local data into a pushed image. Prefer copying only required production files (`package*.json`, `src/`, `public/`) after deciding whether migration scripts need a separate controlled image/job.
+- `Dockerfile` now uses `node:24-alpine`, installs production dependencies, copies only `src/` and `public/`, and runs as the non-root `node` user. Node 24 is Maintenance LTS at this review; verify native `bcrypt` compatibility and consider Node 26 Active LTS. Pin an appropriate maintained image version/digest. [Node.js release schedule](https://github.com/nodejs/release)
+- Keep the allow-listed Docker build, non-root runtime and `npm ci --omit=dev`. `.dockerignore` excludes `.env`, local dump copies and Terraform files. Build migrations separately if needed; never copy local SQL dumps into the app image.
 - Use immutable ECR tags such as the Git commit SHA, not `latest` as the deployment identity. Turn on image scanning and retention/lifecycle rules. Review scan findings before promotion.
-- Add a health endpoint and container health check. Add graceful `SIGTERM` handling: stop accepting connections, allow Socket.IO clients to reconnect, close Redis clients and the MySQL pool, then exit within the ECS stop timeout. Set a suitable ALB deregistration delay and ECS health-check grace period.
+- Graceful SIGTERM/SIGINT handling now closes Socket.IO/HTTP, Redis clients and the MariaDB pool with an environment-configured timeout. A dedicated health endpoint and container health check still need to be added. Set ECS stop timeout above `SHUTDOWN_TIMEOUT_MS`, plus a suitable ALB deregistration delay and health-check grace period.
 
 ### 3.2 Secrets and repository history
 
-- `docker-compose.yml` contains literal MariaDB, JWT and local Redis/DynamoDB settings. Never copy these values into a production task definition or commit new credentials. Use local `.env` ignored by Git and a sanitized `.env.example`; use Secrets Manager for AWS.
-- `db/db.sql` contains a database dump with sample users and pool passwords, including legacy plaintext credentials, along with old message content. Do not publish or import this dump into production. Check Git history too: deleting a secret from the current file does not remove it from prior commits. Rotate any real credentials that were committed.
-- `src/controllers/authController.js`, `src/middleware/authMiddleware.js`, `src/middleware/adminMiddleware.js`, and `src/app.js` all have a hard-coded JWT fallback. Remove it. Refuse to start when `JWT_SECRET` is absent; use a high-entropy secret from Secrets Manager. Add token expiration and an explicit issuer/audience policy. Plan secret rotation and user re-authentication.
+- `docker-compose.yml` now reads local settings from ignored `.env`; `.env.example` has placeholders and local DynamoDB Local dummy credentials. Do not copy local `.env` values into AWS. Secrets Manager integration is deferred until AWS secrets are configured.
+- Compose now initializes from `db/schema.sql`, which has no sample rows. The old dump is in an ignored local-only path, but local Git history still contains it. Do not push this history to GitHub until it is purged; a deletion commit does not erase older commits.
+- JWT fallback strings have been removed. The app requires `JWT_SECRET` (at least 32 bytes) and `JWT_EXPIRES_IN` from environment configuration, and signs expiring tokens. Before AWS, inject a high-entropy value from Secrets Manager, add issuer/audience policy if required, and plan secret rotation and user re-authentication.
 - `src/config/db.js` reads `DB_*` environment variables; inject them from Secrets Manager as ECS task-definition secrets, use a restricted application DB user, require TLS to RDS, and configure a bounded connection pool. Calculate maximum DB connections as `max DB connections per task × maximum ECS task count` plus admin/migration headroom.
 - Configure `src/config/dynamoDb.js` to use the AWS SDK default credential chain in AWS. Do not set static AWS keys in a task. Keep the local endpoint and dummy credentials available only for local DynamoDB Local.
 - Configure ElastiCache TLS and authentication/access controls. Use the TLS endpoint (`rediss://` with the Redis client) and verify certificate validation. Do not turn off TLS checks to make a connection succeed.
 
 ### 3.3 Authorization and application security
 
-- **Critical:** `src/app.js` accepts `join_pool` and `send_message` pool IDs without verifying that the caller joined that pool. `GET /messages/:poolId` also only checks that the JWT is valid. An authenticated user may try to read or send to another pool. Check pool existence and membership on every REST and Socket.IO operation, and join a Socket.IO room only after authorization. Do not trust a pool ID or username supplied by the browser.
-- **Critical:** `src/controllers/adminController.js` executes arbitrary SQL from `/admin/query`. This is an application-level database superpower and a high-impact injection/account-takeover target. Disable this endpoint in production, or replace it with a tightly allow-listed operation API using a separate, audited admin path and least-privilege database roles. Do not give the runtime DB account DDL, grant, or broad administrative rights to support this console.
+- Pool existence and membership checks now run before Socket.IO room joins/sends and REST message history/sends. The UI and a prior password form are not treated as authorization. Verify denied requests with direct REST/socket attempts.
+- `/admin/query` and its UI have been removed. Admin database tools now browse tables read-only. Regular app functions such as registration, joining and owner pool deletion still write their required records. Keep admin DB/IAM roles read-only and restrict table/row visibility.
 - `src/controllers/poolController.js` stores and compares pool passwords as plaintext. Hash them (for example, bcrypt/Argon2) and verify with a constant-time password-hash compare. Restrict failed pool-password attempts.
 - Login/registration currently have no application-level attempt throttle. Add per-IP and per-account limits and generic login errors. Keep WAF rate rules as an outer layer, not the only control.
-- Socket.IO currently uses `cors.origin: "*"`. Restrict HTTP and Socket.IO origins to the real application hostnames. Configure Express `trust proxy` narrowly for the ALB so secure scheme/IP handling works without trusting arbitrary forwarded headers.
+- Socket.IO CORS now reads the explicit `SOCKET_ALLOWED_ORIGINS` environment setting. Set the exact production origins and configure credentials only if the chosen cookie/session design requires them. Configure Express `trust proxy` narrowly for the ALB so secure scheme/IP handling works without trusting arbitrary forwarded headers.
 - JWTs are currently stored in `localStorage`, which an XSS bug can read. Review the full browser code for unsafe HTML insertion, use safe DOM APIs, apply a Content Security Policy, and decide whether to move to `HttpOnly`, `Secure`, `SameSite` cookies with CSRF protection.
 - Validate and cap message length and request body size; validate pool IDs and pagination cursors. Return generic client errors; do not send SQL, AWS SDK, or stack details in production responses. Keep error detail in access-controlled logs.
 - `src/controllers/adminDynamoController.js` exposes `ListTables` and an unbounded full-table `Scan`. Remove it from production or restrict to a small admin page size and required table/query operations. The task role should not receive broad DynamoDB scan/table administration if the app only needs `PutItem` and `Query` on the messages table.
@@ -78,7 +77,7 @@ These items are based on the current files in this repository. Treat the blockin
 ### 3.4 Data migration and deployment model
 
 - `scripts/migratePoolCodes.js`, `scripts/createMessagesTable.js`, and `scripts/importMysqlMessagesToDynamo.js` are operational migration/setup scripts. Review them, run only as an explicit one-off from a trusted operator or pipeline migration stage, and do not run schema mutation from every web task at startup.
-- Use versioned SQL migrations for RDS, with backup/snapshot and rollback steps. Confirm that the target RDS MariaDB version supports the schema and SQL in the dump; the committed dump is MariaDB 12.2 while local Compose says MariaDB 10.6, so do not assume they are interchangeable.
+- Use versioned SQL migrations for RDS, with backup/snapshot and rollback steps. Confirm the target RDS MariaDB version supports the schema; do not import the ignored local dump.
 - For production, build an explicit process for initial user/pool data import, admin account creation, pool password re-hashing, and message import. Preserve IDs/foreign keys and verify row counts. Keep rollback/restore procedures. Do not carry test users or plaintext pool passwords into production.
 - The pool cap transaction in `src/services/poolService.js` locks the user row. Retain and verify the needed InnoDB transaction semantics in RDS; consider database constraints/serialization if pool creation races are observed.
 - DynamoDB table design is `PK = POOL#<poolId>`, `SK = MSG#<ISO timestamp>#<UUID>`. Keep the access pattern query-oriented, provision on-demand initially unless measured traffic calls for provisioned capacity, enable PITR, and alert on throttles/system errors. Ensure pool deletion has an explicit DynamoDB message-retention/deletion policy: the current deletion code tries to delete from the old MariaDB `messages` table and does not remove DynamoDB items. If that legacy table is removed, the current delete path will fail until it is updated. Define whether message deletion is immediate (batch deletes, paginated by partition) or retained by policy, and handle partial failure explicitly.
@@ -198,7 +197,7 @@ Use separate AWS accounts or at least separate state and variables for developme
 2. Build and push one immutable image to ECR. Do not deploy `latest`.
 3. Create an ALB in public subnets, target group with target type `ip`, port 3000, and a lightweight `/healthz` health check. Create an HTTPS listener with an ACM certificate; optionally redirect HTTP 80 to HTTPS.
 4. Create an ECS cluster and service with Fargate launch type, private subnets in at least two AZs, `assignPublicIp=DISABLED`, `sg-app`, desired count 1 for the first smoke test, and ALB target group registration.
-5. Set `REDIS_URL`, `DB_*`, `DYNAMODB_MESSAGES_TABLE`, `AWS_REGION`, `NODE_ENV=production`, and `JWT_SECRET` via environment configuration/secrets. `DYNAMODB_ENDPOINT` must be unset in AWS so the SDK uses the regional DynamoDB endpoint and task role.
+5. Set `PORT`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `REDIS_URL`, `SOCKET_ALLOWED_ORIGINS`, `SHUTDOWN_TIMEOUT_MS`, `DYNAMODB_MESSAGES_TABLE`, `AWS_REGION`, `JWT_SECRET`, and `JWT_EXPIRES_IN` via task configuration/secrets. Set `NODE_ENV=production`. `DYNAMODB_ENDPOINT` must be unset in AWS so the SDK uses the regional DynamoDB endpoint and task role.
 6. Add a domain Route 53 alias to the ALB. Set the browser origin allow-list to the exact HTTPS hostname.
 7. Verify `/healthz`, login, pool authorization, message send/history, sockets, logs, database connections and task replacement before adding WAF.
 
@@ -276,14 +275,14 @@ See [CodePipeline ECR build and publish](https://docs.aws.amazon.com/codepipelin
 
 ### Before AWS deployment
 
-- [ ] Resolve every Critical/Alert item in `SECURITY_RISKS.md`, especially pool authorization, hard-coded JWT fallback, plaintext pool passwords, SQL admin endpoint, and committed data/secrets.
-- [ ] Upgrade Node 18 to a supported LTS and rebuild/test native dependencies.
+- [ ] Resolve remaining Critical/Alert items in `SECURITY_RISKS.md`, especially plaintext pool passwords, root DB credentials, auth throttling, and admin read data exposure.
+- [ ] Verify `bcrypt` native dependencies on the selected supported Node LTS image; current Dockerfile uses Node 24.
 - [ ] Add `/healthz`, startup/readiness behavior, graceful shutdown, structured logs and request IDs.
 - [ ] Restrict CORS, validate requests, cap messages, add auth throttling and audit logs.
 - [ ] Confirm Redis TLS works and rate limiter remains shared across multiple app tasks.
 - [ ] Add a reconnection/history catch-up strategy for missed Socket.IO messages.
 - [ ] Prepare versioned schema/data migrations, sanitized production data, backups and a tested rollback plan.
-- [ ] Scan Git history for secrets; rotate exposed credentials and sanitize the SQL dump before publishing.
+- [ ] Purge the SQL dump from Git history before pushing this repository; rotate exposed credentials and verify whether earlier commits already exist on GitHub.
 - [ ] Build the image locally and inspect its file list for `.env`, dumps, `node_modules`, local DynamoDB files and credentials.
 
 ### Staged migration
@@ -334,6 +333,8 @@ Verify task **role** versus execution role, exact table ARN/Region/name, endpoin
 
 Check RDS status/endpoint, DB subnet route, `sg-rds` inbound from `sg-app`, TLS settings, secret rotation, and maximum pool size × maximum task count. Do not open port 3306 publicly as a quick fix. A database failover changes DNS resolution; use a client/pool that reconnects and refreshes DNS as appropriate.
 
+For local Compose, `DB_HOST` must be the Compose service name `db`; `localhost` inside the app container points back to the app container itself. After changing `.env`, recreate the app container so it receives the updated environment (`docker compose up -d --build app`).
+
 ### Redis errors, limiter 503s, or messages fail during failover
 
 Check ElastiCache primary endpoint, security-group source, TLS scheme/certificate, auth token, subnet group, failover status, memory/connection alarms and app client reconnect logs. The current limiter intentionally fails closed when configured Redis is unavailable. Do not silently fall back to per-task memory in production: each task would then enforce a different limit.
@@ -345,6 +346,8 @@ Confirm every task has Redis adapter enabled, pub/sub clients are connected, all
 ### DynamoDB throttling or unexpectedly high reads
 
 Check CloudWatch table metrics, query key conditions and page limit. History should use `Query` for one `POOL#...` partition with 50 items per page, not table scans. Examine whether admin tooling or migration scripts issue unbounded `Scan`; disable or paginate them. Review hot-pool traffic and capacity mode.
+
+For local Compose, set `DYNAMODB_ENDPOINT` to `http://dynamodb-local:8000`. `localhost` inside the app container points to that container, not the DynamoDB Local service. Recreate the app container after changing `.env` so the new endpoint is loaded.
 
 ### Pipeline fails to deploy
 

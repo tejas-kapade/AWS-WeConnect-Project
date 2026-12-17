@@ -1,6 +1,4 @@
-const { getAllPools } = require("../services/poolService");
 const { createPool } = require("../services/poolService");
-const { getPoolById, joinPool, isMember } = require("../services/poolService");
 const { getCreatedPoolCount, MAX_POOLS_PER_USER } = require("../services/poolService");
 
 const db = require("../config/db");
@@ -142,7 +140,7 @@ exports.deletePool = async (req, res) => {
         }
 
         // 2. Check ownership (IMPORTANT CHANGE: created_by)
-        if (pool[0].created_by !== userId && req.user.role !== "admin") {
+        if (String(pool[0].created_by) !== String(userId)) {
             return res.status(403).json({ error: "Only creator can delete pool" });
         }
 
@@ -162,27 +160,3 @@ exports.deletePool = async (req, res) => {
     }
 };
 
-//Admin Logic----- Get all pools and delete any pool (without ownership check)
-exports.getAllPools = async (req, res) => {
-    try {
-        const [rows] = await db.query("SELECT * FROM pools");
-        res.json(rows);
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-};
-
-exports.adminDeletePool = async (req, res) => {
-    try {
-        const poolId = req.params.id;
-
-        await db.query("DELETE FROM messages WHERE pool_id = ?", [poolId]);
-        await db.query("DELETE FROM pool_members WHERE pool_id = ?", [poolId]);
-        await db.query("DELETE FROM pools WHERE id = ?", [poolId]);
-
-        res.json({ message: "Pool deleted by admin" });
-
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-};

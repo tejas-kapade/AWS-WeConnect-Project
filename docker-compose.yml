@@ -4,43 +4,51 @@ services:
     container_name: weconnect-app
     ports:
       - "3000:3000"
+    stop_grace_period: 30s
     depends_on:
       - db
       - redis
       - dynamodb-local
     environment:
-      - DB_HOST=db
-      - DB_USER=root
-      - DB_PASSWORD=989878
-      - DB_NAME=WECONDB
-      - JWT_SECRET=Metacore@989/
-      - REDIS_URL=redis://redis:6379
-      - DYNAMODB_ENDPOINT=http://dynamodb-local:8000
-      - DYNAMODB_MESSAGES_TABLE=WeConnectMessages
-      - AWS_REGION=us-east-1
+      PORT: ${PORT:?Set PORT in .env}
+      DB_HOST: ${DB_HOST:?Set DB_HOST in .env}
+      DB_PORT: ${DB_PORT:?Set DB_PORT in .env}
+      DB_USER: ${DB_USER:?Set DB_USER in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:?Set DB_NAME in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:?Set JWT_EXPIRES_IN in .env}
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
+      SOCKET_ALLOWED_ORIGINS: ${SOCKET_ALLOWED_ORIGINS:?Set SOCKET_ALLOWED_ORIGINS in .env}
+      SHUTDOWN_TIMEOUT_MS: ${SHUTDOWN_TIMEOUT_MS:?Set SHUTDOWN_TIMEOUT_MS in .env}
+      DYNAMODB_ENDPOINT: ${DYNAMODB_ENDPOINT:?Set DYNAMODB_ENDPOINT in .env}
+      DYNAMODB_MESSAGES_TABLE: ${DYNAMODB_MESSAGES_TABLE:?Set DYNAMODB_MESSAGES_TABLE in .env}
+      AWS_REGION: ${AWS_REGION:?Set AWS_REGION in .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
     volumes:
-      - .:/app
-      - /app/node_modules
+      - ./src:/app/src
+      - ./public:/app/public
 
   db:
     image: mariadb:10.6
     container_name: weconnect-db
     restart: always
     environment:
-      - MYSQL_ROOT_PASSWORD=989878
-      - MYSQL_DATABASE=WECONDB
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME in .env}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - db_data:/var/lib/mysql
-      - ./db/db.sql:/docker-entrypoint-initdb.d/db.sql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
 
   redis:
     image: redis:7-alpine
     container_name: weconnect-redis
     restart: always
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   dynamodb-local:
     image: amazon/dynamodb-local:latest
@@ -48,7 +56,7 @@ services:
     command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
     working_dir: /home/dynamodblocal
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./dynamodb-local-data:/home/dynamodblocal/data
 

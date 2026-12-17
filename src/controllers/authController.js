@@ -1,5 +1,6 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { secret, expiresIn } = require("../config/jwt");
 
 const { createUser } = require("../services/authService");
 const { getUserByUsername } = require("../services/authService");
@@ -7,7 +8,8 @@ const { getUserByUsername } = require("../services/authService");
 function createAuthToken(user) {
     return jwt.sign(
         { id: user.id, username: user.username, role: user.role || "user" },
-        process.env.JWT_SECRET || "Metacore@989/"
+        secret,
+        { expiresIn }
     );
 }
 
@@ -74,14 +76,6 @@ exports.login = async (req, res) => {
             return res.status(401).json({ error: "Invalid password" });
         }
 
-        // generate token
-        /*
-        const token = jwt.sign(
-            { id: user.id, username: user.username },
-            JWT_SECRET,
-            { expiresIn: "1h" }
-        );*/
-        //Added admin role to token for future use in authorization
         const token = createAuthToken(user);
 
         res.json({ token });

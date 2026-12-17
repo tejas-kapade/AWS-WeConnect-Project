@@ -111,3 +111,17 @@ exports.isMember = async (userId, poolId) => {
     return rows.length > 0;
 };
 
+exports.getPoolAccess = async (userId, poolId) => {
+    const [rows] = await db.query(
+        `SELECT p.id, pm.user_id AS member_user_id
+         FROM pools p
+         LEFT JOIN pool_members pm ON pm.pool_id = p.id AND pm.user_id = ?
+         WHERE p.id = ?
+         LIMIT 1`,
+        [userId, poolId]
+    );
+
+    if (!rows.length) return { exists: false, isMember: false };
+    return { exists: true, isMember: rows[0].member_user_id !== null };
+};
+

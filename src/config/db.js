@@ -2,9 +2,18 @@ require("dotenv").config();
 /* Old CODE, before adding retry logic for DB connection */
 const mysql = require("mysql2");
 
+for (const key of ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"]) {
+    if (!process.env[key]) throw new Error(`${key} must be set in the environment.`);
+}
+
+const dbPort = Number(process.env.DB_PORT);
+if (!Number.isInteger(dbPort) || dbPort < 1 || dbPort > 65535) {
+    throw new Error("DB_PORT must be set to a valid TCP port in the environment.");
+}
+
 const pool = mysql.createPool({
     host: process.env.DB_HOST,
-    port: 3306,
+    port: dbPort,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME

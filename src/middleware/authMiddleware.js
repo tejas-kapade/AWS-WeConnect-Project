@@ -1,19 +1,16 @@
 const jwt = require("jsonwebtoken");
-
-const JWT_SECRET = process.env.JWT_SECRET || "Metacore@989/"; // move to .env later
+const { secret } = require("../config/jwt");
 
 module.exports = (req, res, next) => {
     try {
-        const authHeader = req.headers.authorization;
+        const authHeader = req.headers.authorization || "";
+        const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
 
-        if (!authHeader) {
+        if (!match) {
             return res.status(401).json({ error: "No token provided" });
         }
 
-        // format: Bearer TOKEN
-        const token = authHeader.split(" ")[1];
-
-        const decoded = jwt.verify(token, JWT_SECRET);
+        const decoded = jwt.verify(match[1], secret);
 
         req.user = decoded; // 👈 IMPORTANT
 

@@ -71,7 +71,7 @@ async function loadPools() {
 
     const data = await res.json();
 
-    console.log("Pools:", data); // DEBUG
+    //console.log("Pools:", data); // DEBUG
 
     if (!Array.isArray(data)) {
         //alert("Error loading pools");

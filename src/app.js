@@ -5,6 +5,8 @@ const http = require("http");
 const { Server } = require("socket.io");
 const { createAdapter } = require("@socket.io/redis-adapter");
 const { createClient } = require("redis");
+const db = require("./config/db");
+const { getPoolAccess } = require("./services/poolService");
 
 const { sendMessage } = require("./services/messageService");
 const {
@@ -15,8 +17,43 @@ const {
 //const { connectDB } = require("./config/db");
 
 const jwt = require("jsonwebtoken");
-const JWT_SECRET = process.env.JWT_SECRET || "Metacore@989/";
-const PORT = Number(process.env.PORT) || 3000;
+const { secret: JWT_SECRET } = require("./config/jwt");
+const PORT = Number(process.env.PORT);
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error("PORT must be set to a valid TCP port in the environment.");
+}
+const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS);
+if (!Number.isInteger(SHUTDOWN_TIMEOUT_MS) || SHUTDOWN_TIMEOUT_MS < 1000) {
+    throw new Error("SHUTDOWN_TIMEOUT_MS must be at least 1000 milliseconds.");
+}
+
+const redisClients = [];
+let shutdownStarted = false;
+
+function isValidPoolId(poolId) {
+    const normalized = String(poolId || "");
+    return /^[1-9]\d*$/.test(normalized) && Number.isSafeInteger(Number(normalized));
+}
+
+function socketTokenIsValid(socket) {
+    return Number.isSafeInteger(socket.user?.exp) &&
+        socket.user.exp > Math.floor(Date.now() / 1000);
+}
+
+function scheduleSocketExpiry(socket) {
+    const expireSocket = () => {
+        const remainingMs = socket.user.exp * 1000 - Date.now();
+        if (remainingMs <= 0) {
+            socket.disconnect(true);
+            return;
+        }
+
+        socket.data.jwtExpiryTimer = setTimeout(expireSocket, Math.min(remainingMs, 2_147_000_000));
+        socket.data.jwtExpiryTimer.unref?.();
+    };
+
+    expireSocket();
+}
 
 // const poolUsers = {}; // { poolId: Set(userIds) }
 
@@ -60,18 +97,30 @@ app.use("/admin", require("./routes/adminRoutes"));
 const server = http.createServer(app);
 
 // Attach Socket.IO
+const allowedOrigins = (process.env.SOCKET_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+if (!allowedOrigins.length || allowedOrigins.some((origin) => {
+    try {
+        const parsedOrigin = new URL(origin);
+        return !["http:", "https:"].includes(parsedOrigin.protocol) || parsedOrigin.origin !== origin;
+    } catch {
+        return true;
+    }
+})) {
+    throw new Error("SOCKET_ALLOWED_ORIGINS must list valid HTTP(S) origins without wildcards.");
+}
+
 const io = new Server(server, {
     cors: {
-        origin: "*"
+        origin: allowedOrigins
     }
 });
 
 async function configureSocketAdapter() {
-    const redisUrl = process.env.REDIS_URL || (
-        process.env.REDIS_HOST
-            ? `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
-            : null
-    );
+    const redisUrl = process.env.REDIS_URL;
 
     if (!redisUrl) {
         if (process.env.NODE_ENV === "production") {
@@ -84,6 +133,7 @@ async function configureSocketAdapter() {
     const pubClient = createClient({ url: redisUrl });
     const subClient = pubClient.duplicate();
     const rateLimitClient = pubClient.duplicate();
+    redisClients.push(pubClient, subClient, rateLimitClient);
 
     pubClient.on("error", (err) => console.error("Redis pub client error:", err));
     subClient.on("error", (err) => console.error("Redis sub client error:", err));
@@ -110,6 +160,9 @@ io.use((socket, next) => {
         }
 
         const decoded = jwt.verify(token, JWT_SECRET);
+        if (!Number.isSafeInteger(decoded.exp)) {
+            return next(new Error("Token expiration is required"));
+        }
 
         socket.user = decoded; 
 
@@ -132,16 +185,42 @@ async function broadcastOnlineUserCount() {
 
 //Socket Logic
 io.on("connection", (socket) => {
-    require("dotenv").config();
-    
     console.log("User connected:", socket.id);
+    scheduleSocketExpiry(socket);
     socket.data.userId = String(socket.user.id);
     broadcastOnlineUserCount().catch((err) => console.error("Failed to count online users:", err));
 
     // Join pool room
-    socket.on("join_pool", (poolId) => {
-        socket.join(`pool_${poolId}`);
-        console.log(`User joined pool_${poolId}`);
+    socket.on("join_pool", async (poolId, acknowledge) => {
+        const respond = (result) => {
+            if (typeof acknowledge === "function") acknowledge(result);
+        };
+
+        try {
+            if (!socketTokenIsValid(socket)) {
+                respond({ ok: false, error: "Your session has expired. Please log in again." });
+                socket.disconnect(true);
+                return;
+            }
+
+            if (!isValidPoolId(poolId)) {
+                respond({ ok: false, error: "Invalid pool ID." });
+                return;
+            }
+
+            const access = await getPoolAccess(socket.user.id, poolId);
+            if (!access.exists || !access.isMember) {
+                respond({ ok: false, error: "Pool not found or you are not a member." });
+                return;
+            }
+
+            await socket.join(`pool_${poolId}`);
+            respond({ ok: true });
+            console.log(`User joined pool_${poolId}`);
+        } catch (err) {
+            console.error("Pool room authorization failed:", err);
+            respond({ ok: false, error: "Could not join this pool." });
+        }
         /*
         if (!poolUsers[poolId]) {
         poolUsers[poolId] = new Set();
@@ -161,8 +240,20 @@ io.on("connection", (socket) => {
 
     try {
         const { poolId, message } = data || {};
-        if (!poolId || typeof message !== "string" || !message.trim()) {
+        if (!socketTokenIsValid(socket)) {
+            respond({ ok: false, code: "TOKEN_EXPIRED", error: "Your session has expired. Please log in again." });
+            socket.disconnect(true);
+            return;
+        }
+
+        if (!isValidPoolId(poolId) || typeof message !== "string" || !message.trim()) {
             respond({ ok: false, code: "INVALID_MESSAGE", error: "A pool and message are required." });
+            return;
+        }
+
+        const access = await getPoolAccess(socket.user.id, poolId);
+        if (!access.exists || !access.isMember) {
+            respond({ ok: false, code: "POOL_ACCESS_DENIED", error: "Pool not found or you are not a member." });
             return;
         }
 
@@ -220,6 +311,7 @@ io.on("connection", (socket) => {
     });
 
     socket.on("disconnect", () => {
+        clearTimeout(socket.data.jwtExpiryTimer);
         console.log("User disconnected:", socket.id);
         broadcastOnlineUserCount().catch((err) => console.error("Failed to count online users:", err));
         /*
@@ -252,6 +344,33 @@ configureSocketAdapter()
         console.error("Failed to start Socket.IO Redis adapter:", err);
         process.exit(1);
     });
+
+async function shutdown(signal) {
+    if (shutdownStarted) return;
+    shutdownStarted = true;
+    console.log(`${signal} received; closing WeConnect gracefully.`);
+
+    const forceExit = setTimeout(() => {
+        console.error("Graceful shutdown timed out; forcing process exit.");
+        process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+
+    try {
+        await new Promise((resolve) => io.close(resolve));
+        await Promise.allSettled(redisClients.map(async (client) => {
+            if (client.isOpen) await client.quit();
+        }));
+        await db.end();
+        clearTimeout(forceExit);
+        console.log("WeConnect shutdown completed.");
+    } catch (err) {
+        console.error("Error during graceful shutdown:", err);
+        process.exitCode = 1;
+    }
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
 /*Below code should be added to ensure that server starts only after DB connection is established, and also adds retry logic for DB connection
 (async () => {

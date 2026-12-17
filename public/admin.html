@@ -15,7 +15,6 @@
     <header class="admin-heading">
         <h1>Admin Database Console</h1>
         <div class="admin-header-actions">
-            <button id="toggleManualQuery" type="button" class="secondary-btn">Manual SQL Query</button>
             <button id="adminLogoutButton" type="button" class="logout-btn">Logout</button>
         </div>
     </header>
@@ -24,14 +23,6 @@
         <button id="selectRdsSource" type="button" class="admin-source-option active" aria-pressed="true">RDS (MariaDB)</button>
         <button id="selectDynamoSource" type="button" class="admin-source-option" aria-pressed="false">DynamoDB</button>
     </div>
-
-    <section id="manualQueryPanel" class="admin-manual-panel hidden" aria-labelledby="manualQueryTitle">
-        <h2 id="manualQueryTitle">Manual SQL Query</h2>
-        <textarea id="queryInput" class="admin-query-input" placeholder="Enter SQL query here..."></textarea>
-        <div class="admin-console-actions">
-            <button id="runQueryButton" type="button" class="pools-primary-btn">Run Query</button>
-        </div>
-    </section>
 
     <section id="rdsPanel" class="admin-db-panel" aria-labelledby="databaseToolsTitle">
         <div class="admin-section-heading">
@@ -61,6 +52,7 @@
         <div id="adminDynamoTableList" class="admin-table-list hidden" aria-live="polite"></div>
     </section>
 
+    <p class="admin-output-meta">Read-only database access. Data can be inspected here but not changed.</p>
     <div id="queryOutput" class="admin-output-box" aria-live="polite">
         Use “List all tables” to browse the database, or select a table to view its rows.
     </div>

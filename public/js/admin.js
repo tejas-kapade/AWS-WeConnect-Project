@@ -114,19 +114,9 @@ dynamoTableSelect.addEventListener("change", () => {
 });
 document.getElementById("selectRdsSource").addEventListener("click", () => setDatabaseSource("rds"));
 document.getElementById("selectDynamoSource").addEventListener("click", () => setDatabaseSource("dynamodb"));
-document.getElementById("runQueryButton").addEventListener("click", runQuery);
 document.getElementById("adminLogoutButton").addEventListener("click", () => {
     localStorage.clear();
     window.location.href = "login.html";
-});
-
-document.getElementById("toggleManualQuery").addEventListener("click", (event) => {
-    const panel = document.getElementById("manualQueryPanel");
-    const isOpening = panel.classList.contains("hidden");
-    panel.classList.toggle("hidden", !isOpening);
-    event.currentTarget.setAttribute("aria-expanded", String(isOpening));
-    event.currentTarget.textContent = isOpening ? "Hide Manual SQL" : "Manual SQL Query";
-    if (isOpening) document.getElementById("queryInput").focus();
 });
 
 function setDatabaseSource(source) {
@@ -137,18 +127,11 @@ function setDatabaseSource(source) {
     document.getElementById("selectDynamoSource").setAttribute("aria-pressed", String(!isRds));
     document.getElementById("rdsPanel").classList.toggle("hidden", !isRds);
     document.getElementById("dynamoPanel").classList.toggle("hidden", isRds);
-    document.getElementById("toggleManualQuery").classList.toggle("hidden", !isRds);
-
     if (isRds) {
         setOutput("RDS (MariaDB) selected. Use “List all tables” to browse its tables.");
         return;
     }
 
-    const manualPanel = document.getElementById("manualQueryPanel");
-    manualPanel.classList.add("hidden");
-    const manualButton = document.getElementById("toggleManualQuery");
-    manualButton.setAttribute("aria-expanded", "false");
-    manualButton.textContent = "Manual SQL Query";
     listDynamoTables(true);
 }
 
@@ -261,33 +244,3 @@ async function viewSelectedDynamoTable() {
     }
 }
 
-async function runQuery() {
-    const query = document.getElementById("queryInput").value.trim();
-    if (!query) {
-        showNotification("Please enter a SQL query.");
-        return;
-    }
-
-    setOutput("Running query...");
-    try {
-        const data = await adminRequest("/admin/query", {
-            method: "POST",
-            body: JSON.stringify({ query })
-        });
-
-        if (Array.isArray(data.rows)) {
-            renderRowsTable(data.rows, data.count || data.rows.length, "Query returned no rows.");
-        } else {
-            document.getElementById("queryOutput").innerHTML = `
-                <div class="admin-output-meta">Query executed successfully</div>
-                <pre class="admin-result-json">${escapeHtml(JSON.stringify(data.result || data, null, 2))}</pre>
-            `;
-        }
-    } catch (error) {
-        setOutput(error.message);
-    }
-}
-
-document.getElementById("queryInput").addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") runQuery();
-});
