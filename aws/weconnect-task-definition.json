@@ -1,0 +1,58 @@
+﻿{
+  "family": "weconnect",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::<account-id>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<account-id>:role/weconnectTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "weconnect-app",
+      "image": "<account-id>.dkr.ecr.<region>.amazonaws.com/weconnect:<tag>",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "PORT", "value": "3000" },
+        { "name": "DB_HOST", "value": "<rds-endpoint>" },
+        { "name": "DB_PORT", "value": "3306" },
+        { "name": "DB_USER", "value": "<application-db-user>" },
+        { "name": "DB_NAME", "value": "<database-name>" },
+        { "name": "JWT_EXPIRES_IN", "value": "1h" },
+        { "name": "SOCKET_ALLOWED_ORIGINS", "value": "https://<application-domain>" },
+        { "name": "SHUTDOWN_TIMEOUT_MS", "value": "25000" },
+        { "name": "DYNAMODB_MESSAGES_TABLE", "value": "<messages-table-name>" },
+        { "name": "AWS_REGION", "value": "<region>" }
+      ],
+      "secrets": [
+        {
+          "name": "DB_PASSWORD",
+          "valueFrom": "arn:aws:secretsmanager:<region>:<account-id>:secret:<db-secret-name>:password::"
+        },
+        {
+          "name": "JWT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<region>:<account-id>:secret:<app-secret-name>:jwt_secret::"
+        },
+        {
+          "name": "REDIS_URL",
+          "valueFrom": "arn:aws:secretsmanager:<region>:<account-id>:secret:<cache-secret-name>:redis_url::"
+        }
+      ],
+      "stopTimeout": 30,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/weconnect",
+          "awslogs-region": "<region>",
+          "awslogs-stream-prefix": "app"
+        }
+      }
+    }
+  ]
+}
